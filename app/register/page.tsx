@@ -1,6 +1,26 @@
-import Link from "next/link";
 
-export default function RegisterPage() {
+import Link from "next/link";
+import supabase from "@/lib/supabase";
+
+type Category = Record<string, unknown>;
+
+function getCategoryLabel(category: Category) {
+  const label = category.name ?? category.title ?? category.slug ?? category.id;
+  return label ? String(label) : "Unnamed category";
+}
+
+function getCategoryDetails(category: Category) {
+  return Object.entries(category)
+    .filter(([key]) => !["name", "title", "slug", "id"].includes(key))
+    .map(([key, value]) => `${key}: ${String(value)}`)
+    .join(" · ");
+}
+
+export default async function RegisterPage() {
+  const { data: categories, error } = await supabase
+    .from("categories")
+    .select("*");
+
   return (
     <main className="login-page register-page">
       <section className="login-panel login-panel--intro">
@@ -50,6 +70,30 @@ export default function RegisterPage() {
         <p className="login-footer">
           Already have an account? <Link href="/login">Log in here</Link>
         </p>
+
+        <section className="category-list" aria-labelledby="category-heading">
+          <div className="category-list__heading">
+            <p className="eyebrow">From our shelves</p>
+            <h2 id="category-heading">Browse categories</h2>
+          </div>
+          {error ? (
+            <p className="category-list__message">Categories could not be loaded right now.</p>
+          ) : categories?.length ? (
+            <ul>
+              {categories.map((category, index) => (
+                <li key={String(category.id ?? category.slug ?? index)}>
+                  <span>{String(index + 1).padStart(2, "0")}</span>
+                  <div>
+                    <strong>{getCategoryLabel(category)}</strong>
+                    {getCategoryDetails(category) && <small>{getCategoryDetails(category)}</small>}
+                  </div>
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <p className="category-list__message">No categories found.</p>
+          )}
+        </section>
       </section>
     </main>
   );

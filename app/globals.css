@@ -92,6 +92,14 @@ body {
 .login-success h3 { margin: 3rem 0 0.7rem; font-size: 2.4rem; font-weight: 400; letter-spacing: -0.04em; }
 .login-success p { margin: 0 0 2rem; color: #c6d2cc; line-height: 1.6; }
 .login-success__link { color: #f5f3ed; }
+.category-list { margin-top: 4rem; padding-top: 1.5rem; border-top: 1px solid #c9cdc3; }
+.category-list__heading h2 { margin: 0; color: #183f3a; font-size: 1.65rem; font-weight: 400; letter-spacing: -0.04em; }
+.category-list ul { display: grid; gap: 0.75rem; margin: 1.5rem 0 0; padding: 0; list-style: none; }
+.category-list li { display: grid; grid-template-columns: 2rem 1fr; gap: 0.75rem; align-items: start; padding: 0.8rem 0; border-top: 1px solid #dfe3dc; }
+.category-list li > span { color: #e8b85c; font-size: 0.68rem; font-weight: 700; }
+.category-list strong { display: block; color: #183f3a; font-size: 0.95rem; font-weight: 700; }
+.category-list small { display: block; margin-top: 0.25rem; overflow-wrap: anywhere; color: #69766f; font-size: 0.75rem; line-height: 1.5; }
+.category-list__message { margin: 1rem 0 0; color: #69766f; font-size: 0.82rem; line-height: 1.6; }
 
 .location-page {
   min-height: 100vh;
