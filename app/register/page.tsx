@@ -1,25 +1,43 @@
+"use client";
 
 import Link from "next/link";
+import { useState } from "react";
 import supabase from "@/lib/supabase";
 
-type Category = Record<string, unknown>;
+export default function RegisterPage() {
+  const [errorMessage, setErrorMessage] = useState("");
+  const [isSubmitting, setIsSubmitting] = useState(false);
+  const [isRegistered, setIsRegistered] = useState(false);
 
-function getCategoryLabel(category: Category) {
-  const label = category.name ?? category.title ?? category.slug ?? category.id;
-  return label ? String(label) : "Unnamed category";
-}
+  async function handleSubmit(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setErrorMessage("");
+    setIsSubmitting(true);
 
-function getCategoryDetails(category: Category) {
-  return Object.entries(category)
-    .filter(([key]) => !["name", "title", "slug", "id"].includes(key))
-    .map(([key, value]) => `${key}: ${String(value)}`)
-    .join(" · ");
-}
+    const formData = new FormData(event.currentTarget);
+    const name = String(formData.get("name") || "").trim();
+    const email = String(formData.get("email") || "").trim();
+    const password = String(formData.get("password") || "");
 
-export default async function RegisterPage() {
-  const { data: categories, error } = await supabase
-    .from("categories")
-    .select("*");
+    const { error } = await supabase.auth.signUp({
+      email,
+      password,
+      options: {
+        data: {
+          full_name: name,
+        },
+      },
+    });
+
+    if (error) {
+      setErrorMessage(error.message);
+      setIsSubmitting(false);
+      return;
+    }
+
+    setIsRegistered(true);
+    setIsSubmitting(false);
+  }
 
   return (
     <main className="login-page register-page">
@@ -38,62 +56,52 @@ export default async function RegisterPage() {
         </div>
       </section>
 
-      <section className="login-panel login-panel--form">
+      <section className="login-panel login-panel--form" aria-labelledby="register-heading">
         <div className="login-form-heading">
           <p className="eyebrow">New here?</p>
-          <h2>Create your account.</h2>
+          <h2 id="register-heading">Create your account.</h2>
         </div>
 
-        <form className="login-form register-form">
-          <label>
+        {isRegistered ? (
+          <div className="login-success" role="status">
+            <span className="login-success__number">ACCOUNT READY</span>
+            <h3>Check your inbox.</h3>
+            <p>
+              We sent a confirmation link to your email address. Confirm it to finish setting up your account.
+            </p>
+            <Link className="login-success__link" href="/login">
+              Continue to login ↗
+            </Link>
+          </div>
+        ) : (
+          <form className="login-form register-form" onSubmit={handleSubmit}>
+          <label htmlFor="register-name">
             <span>Full name</span>
-            <input type="text" name="name" placeholder="Your name" autoComplete="name" required />
+            <input id="register-name" type="text" name="name" placeholder="Your name" autoComplete="name" required />
           </label>
-          <label>
+          <label htmlFor="register-email">
             <span>Email address</span>
-            <input type="email" name="email" placeholder="you@example.com" autoComplete="email" required />
+            <input id="register-email" type="email" name="email" placeholder="you@example.com" autoComplete="email" required />
           </label>
-          <label>
+          <label htmlFor="register-password">
             <span>Password</span>
-            <input type="password" name="password" placeholder="Choose a password" autoComplete="new-password" required />
+            <input id="register-password" type="password" name="password" placeholder="Choose a password" autoComplete="new-password" minLength={6} required />
           </label>
-          <label className="login-checkbox">
-            <input type="checkbox" name="terms" required />
+          <label className="login-checkbox" htmlFor="register-terms">
+            <input id="register-terms" type="checkbox" name="terms" required />
             <span>I agree to the terms and privacy policy.</span>
           </label>
+          {errorMessage && <p className="login-error" role="alert">{errorMessage}</p>}
           <button className="login-submit" type="submit">
-            <span>Create account</span>
+            <span>{isSubmitting ? "Creating account..." : "Create account"}</span>
             <span aria-hidden="true">→</span>
           </button>
-        </form>
+          </form>
+        )}
 
         <p className="login-footer">
           Already have an account? <Link href="/login">Log in here</Link>
         </p>
-
-        <section className="category-list" aria-labelledby="category-heading">
-          <div className="category-list__heading">
-            <p className="eyebrow">From our shelves</p>
-            <h2 id="category-heading">Browse categories</h2>
-          </div>
-          {error ? (
-            <p className="category-list__message">Categories could not be loaded right now.</p>
-          ) : categories?.length ? (
-            <ul>
-              {categories.map((category, index) => (
-                <li key={String(category.id ?? category.slug ?? index)}>
-                  <span>{String(index + 1).padStart(2, "0")}</span>
-                  <div>
-                    <strong>{getCategoryLabel(category)}</strong>
-                    {getCategoryDetails(category) && <small>{getCategoryDetails(category)}</small>}
-                  </div>
-                </li>
-              ))}
-            </ul>
-          ) : (
-            <p className="category-list__message">No categories found.</p>
-          )}
-        </section>
       </section>
     </main>
   );

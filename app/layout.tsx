@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import { Geist, Geist_Mono } from "next/font/google";
 import "./globals.css";
-import Link from "next/dist/client/link";
+import SiteHeader from "@/app/components/site-header";
 
 const geistSans = Geist({
   variable: "--font-geist-sans",
@@ -25,15 +25,7 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
       className={`${geistSans.variable} ${geistMono.variable} h-full antialiased`}
     >
       <body className="min-h-full flex flex-col">
-        <header className="site-header">
-          <Link className="site-logo" href="/" aria-label="SHOP NOW home">
-            SHOP<span>NOW</span>
-          </Link>
-          <nav className="site-nav" aria-label="Main navigation">
-            <Link href="/register">Register</Link>
-            <Link href="/login">Login</Link>
-          </nav>
-        </header>
+        <SiteHeader />
         {children}
       </body>
     </html>

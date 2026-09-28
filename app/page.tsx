@@ -1,20 +1,53 @@
-import Link from "next/link";
+import CategorySidebar from "@/app/components/category-sidebar";
+import supabase from "@/lib/supabase";
 
-const featuredItems = [
-  { name: "Air Pro Headphones", price: "$149", tag: "Audio", image: "🎧" },
-  { name: "Luna Smartwatch", price: "$219", tag: "Wearables", image: "⌚" },
-  { name: "Cloud Knit Set", price: "$89", tag: "Apparel", image: "🧶" },
-  { name: "Terra Lamp", price: "$64", tag: "Home", image: "💡" },
-];
+export const dynamic = "force-dynamic";
 
-export default function Home() {
+type Product = {
+  id: number;
+  name: string;
+  description: string | null;
+  price: number;
+  categories: { name: string; slug: string } | null;
+};
+
+export default async function Home({
+  searchParams,
+}: {
+  searchParams: Promise<{ category?: string }>;
+}) {
+  const { category: selectedCategory } = await searchParams;
+  let productQuery = supabase
+    .from("products")
+    .select(
+      selectedCategory
+        ? "id, name, description, price, categories!inner(name, slug)"
+        : "id, name, description, price, categories(name, slug)"
+    )
+    .eq("status", "active")
+    .order("created_at", { ascending: false });
+
+  if (selectedCategory) {
+    productQuery = productQuery.eq("categories.slug", selectedCategory);
+  }
+
+  const { data, error } = await productQuery;
+  const products = (data as Product[] | null) ?? [];
+
   return (
-    <main className="home-page">
+    <div className="home-shell">
+      <CategorySidebar selectedCategory={selectedCategory} />
+      <main className="home-page">
       <section style={{ maxWidth: "1400px", margin: "0 auto", padding: "3rem 7rem" }}>
+        {error ? (
+          <p role="alert">Products are unavailable right now.</p>
+        ) : products.length === 0 ? (
+          <p>No products are available right now.</p>
+        ) : (
         <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))", gap: "1.5rem" }}>
-          {featuredItems.map((item) => (
+          {products.map((product) => (
             <article
-              key={item.name}
+              key={product.id}
               style={{
                 background: "#fff",
                 border: "1px solid #dfe7df",
@@ -38,19 +71,7 @@ export default function Home() {
                   overflow: "hidden",
                 }}
               >
-                <div
-                  aria-label={item.tag}
-                  style={{
-                    display: "grid",
-                    placeItems: "center",
-                    width: "100%",
-                    height: "100%",
-                    fontSize: "4.5rem",
-                    background: "radial-gradient(circle at top, rgba(255,255,255,0.7), rgba(255,255,255,0) 60%)",
-                  }}
-                >
-                  {item.image}
-                </div>
+                <img src = "https://images.ctfassets.net/hnk2vsx53n6l/9pINopvGVuZcB1x6W1gBU/6585c65c054bdedba67ba83fd9110fae/73139316e29030a6645aa6a4a75a4b49dcd15893.png?w=1200&h=1200&fm=avif&f=center&fit=fill&q=80" />
                 <span
                   style={{
                     position: "absolute",
@@ -63,13 +84,16 @@ export default function Home() {
                     letterSpacing: "0.12em",
                   }}
                 >
-                  {item.tag}
+                  {product.categories?.name ?? "Uncategorized"}
                 </span>
               </div>
               <div style={{ display: "flex", justifyContent: "space-between", gap: "1rem", alignItems: "center" }}>
                 <div>
-                  <h3 style={{ margin: "0 0 0.6rem", fontSize: "1.25rem", fontWeight: 500, color: "#183f3a" }}>{item.name}</h3>
-                  <p style={{ margin: 0, color: "#40514a" }}>{item.price}</p>
+                  <h3 style={{ margin: "0 0 0.6rem", fontSize: "1.25rem", fontWeight: 500, color: "#183f3a" }}>{product.name}</h3>
+                  {product.description && <p style={{ margin: "0 0 0.6rem", color: "#40514a" }}>{product.description}</p>}
+                  <p style={{ margin: 0, color: "#40514a" }}>
+                    {new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" }).format(product.price)}
+                  </p>
                 </div>
                 <button
                   type="button"
@@ -88,7 +112,9 @@ export default function Home() {
             </article>
           ))}
         </div>
+        )}
       </section>
-    </main>
+      </main>
+    </div>
   );
 }
