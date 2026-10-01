@@ -1,9 +1,11 @@
 "use client";
 
 import Link from "next/link";
-import { useRouter } from "next/navigation";
 import { useEffect, useState, type FormEvent } from "react";
 import supabase from "@/lib/supabase";
+import Redirect, { redirect } from "next/navigation";
+import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
+import { faBoxesStacked, faTags, faExclamationTriangle } from "@fortawesome/free-solid-svg-icons";
 
 type Product = {
   id: number;
@@ -45,30 +47,17 @@ function getCategoryName(product: Product) {
 }
 
 export default function AdminPage() {
-  const router = useRouter();
   const [adminState, setAdminState] = useState<AdminState>("loading");
   const [activeTab, setActiveTab] = useState<"products" | "categories">("products");
   const [products, setProducts] = useState<Product[]>([]);
   const [categories, setCategories] = useState<Category[]>([]);
   const [productEditor, setProductEditor] = useState<ProductEditor>(null);
+  const [imageEditor, setImageEditor] = useState<Product | null>(null);
   const [categoryEditor, setCategoryEditor] = useState<CategoryEditor>(null);
   const [notice, setNotice] = useState("");
   const [errorMessage, setErrorMessage] = useState("");
   const [isSaving, setIsSaving] = useState(false);
-  const [isSigningOut, setIsSigningOut] = useState(false);
-
-  async function handleSignOut() {
-    setIsSigningOut(true);
-    setErrorMessage("");
-    const { error } = await supabase.auth.signOut();
-    if (error) {
-      setErrorMessage(error.message);
-      setIsSigningOut(false);
-      return;
-    }
-    router.replace("/login");
-    router.refresh();
-  }
+  const [isSavingImage, setIsSavingImage] = useState(false);
 
   async function loadCatalog() {
     const [productResult, categoryResult] = await Promise.all([
@@ -128,6 +117,17 @@ export default function AdminPage() {
     await loadCatalog();
   }
 
+  async function finishMutation(successMessage: string) {
+    try {
+      await refreshCatalog();
+      setNotice(successMessage);
+    } catch (error) {
+      setErrorMessage(
+        `The change was saved, but the catalog could not refresh. ${error instanceof Error ? error.message : "Reload the page to see the latest data."}`
+      );
+    }
+  }
+
   async function saveProduct(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setIsSaving(true);
@@ -137,6 +137,7 @@ export default function AdminPage() {
     const formData = new FormData(event.currentTarget);
     const name = String(formData.get("name") ?? "").trim();
     const categoryValue = String(formData.get("category_id") ?? "");
+
     const values = {
       name,
       slug: slugify(name),
@@ -146,24 +147,67 @@ export default function AdminPage() {
       category_id: categoryValue ? Number(categoryValue) : null,
     };
 
-    const result = productEditor === "new"
-      ? await supabase.from("products").insert({ ...values, status: "active" })
-      : await supabase.from("products").update(values).eq("id", productEditor?.id);
+    const runProductSave = async () => productEditor === "new"
+      ? await supabase.from("products").insert({ ...values, status: "active" }).select("id").maybeSingle()
+      : await supabase.from("products").update(values).eq("id", productEditor?.id).select("id").maybeSingle();
 
-    if (result.error) {
-      setErrorMessage(result.error.message);
+    const result = await runProductSave();
+
+    if (result.error || !result.data) {
+      setErrorMessage(result.error?.message ?? "Product was not found or could not be changed.");
       setIsSaving(false);
       return;
     }
 
-    try {
-      await refreshCatalog();
-      setProductEditor(null);
-      setNotice(productEditor === "new" ? "Product added." : "Product updated.");
-    } catch (error) {
-      setErrorMessage(error instanceof Error ? error.message : "The catalog could not be refreshed.");
-    }
+    setProductEditor(null);
+    await finishMutation(productEditor === "new" ? "Product added." : "Product updated.");
     setIsSaving(false);
+  }
+
+  async function saveProductImage(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!imageEditor) return;
+
+    setIsSavingImage(true);
+    setNotice("");
+    setErrorMessage("");
+
+    const imageFile = new FormData(event.currentTarget).get("image");
+    if (!(imageFile instanceof File) || imageFile.size === 0) {
+      setErrorMessage("Choose an image to upload.");
+      setIsSavingImage(false);
+      return;
+    }
+    if (imageFile.size > 5 * 1024 * 1024) {
+      setErrorMessage("Please choose an image smaller than 5 MB.");
+      setIsSavingImage(false);
+      return;
+    }
+
+    try {
+      const imageUrl = await new Promise<string>((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => resolve(String(reader.result ?? ""));
+        reader.onerror = () => reject(new Error("Could not read the selected image."));
+        reader.readAsDataURL(imageFile);
+      });
+      const { error } = await supabase
+        .from("product_images")
+        .insert({ product_id: imageEditor.id, image_url: imageUrl });
+
+      if (error) {
+        setErrorMessage(error.message);
+        setIsSavingImage(false);
+        return;
+      }
+
+      setImageEditor(null);
+      await finishMutation("Product image added.");
+    } catch (error) {
+      setErrorMessage(error instanceof Error ? error.message : "The image could not be saved.");
+    }
+
+    setIsSavingImage(false);
   }
 
   async function saveCategory(event: FormEvent<HTMLFormElement>) {
@@ -181,22 +225,17 @@ export default function AdminPage() {
     };
 
     const result = categoryEditor === "new"
-      ? await supabase.from("categories").insert(values)
-      : await supabase.from("categories").update(values).eq("id", categoryEditor?.id);
+      ? await supabase.from("categories").insert(values).select("id").maybeSingle()
+      : await supabase.from("categories").update(values).eq("id", categoryEditor?.id).select("id").maybeSingle();
 
-    if (result.error) {
-      setErrorMessage(result.error.message);
+    if (result.error || !result.data) {
+      setErrorMessage(result.error?.message ?? "Category was not found or could not be changed.");
       setIsSaving(false);
       return;
     }
 
-    try {
-      await refreshCatalog();
-      setCategoryEditor(null);
-      setNotice(categoryEditor === "new" ? "Category added." : "Category updated.");
-    } catch (error) {
-      setErrorMessage(error instanceof Error ? error.message : "The catalog could not be refreshed.");
-    }
+    setCategoryEditor(null);
+    await finishMutation(categoryEditor === "new" ? "Category added." : "Category updated.");
     setIsSaving(false);
   }
 
@@ -204,26 +243,40 @@ export default function AdminPage() {
     if (!window.confirm(`Delete ${product.name}? This cannot be undone.`)) return;
     setNotice("");
     setErrorMessage("");
-    const { error } = await supabase.from("products").delete().eq("id", product.id);
-    if (error) {
-      setErrorMessage(error.message);
+    const { data, error } = await supabase
+      .from("products")
+      .delete()
+      .eq("id", product.id)
+      .select("id")
+      .maybeSingle();
+    if (error || !data) {
+      setErrorMessage(error?.message ?? "Product was not found or could not be deleted.");
       return;
     }
-    await refreshCatalog();
-    setNotice("Product deleted.");
+    await finishMutation("Product deleted.");
   }
 
   async function deleteCategory(category: Category) {
+    const linkedProducts = products.filter((product) => product.category_id === category.id).length;
+    if (linkedProducts > 0) {
+      setErrorMessage("Move or remove this category's products before deleting it.");
+      setNotice("");
+      return;
+    }
     if (!window.confirm(`Delete ${category.name}? This cannot be undone.`)) return;
     setNotice("");
     setErrorMessage("");
-    const { error } = await supabase.from("categories").delete().eq("id", category.id);
-    if (error) {
-      setErrorMessage(error.message);
+    const { data, error } = await supabase
+      .from("categories")
+      .delete()
+      .eq("id", category.id)
+      .select("id")
+      .maybeSingle();
+    if (error || !data) {
+      setErrorMessage(error?.message ?? "Category was not found or could not be deleted.");
       return;
     }
-    await refreshCatalog();
-    setNotice("Category deleted.");
+    await finishMutation("Category deleted.");
   }
 
   if (adminState === "loading") {
@@ -231,16 +284,7 @@ export default function AdminPage() {
   }
 
   if (adminState === "signed-out" || adminState === "forbidden") {
-    return (
-      <main className="admin-page">
-        <section className="admin-access" aria-labelledby="admin-access-title">
-          <p className="eyebrow">Shop Now / Admin</p>
-          <h1 id="admin-access-title">Admin access required.</h1>
-          <p>{adminState === "signed-out" ? "Sign in with an administrator account to manage the catalog." : "This account does not have permission to manage the catalog."}</p>
-          <Link className="admin-button admin-button--primary" href="/login">Go to sign in <span aria-hidden="true">↗</span></Link>
-        </section>
-      </main>
-    );
+    redirect("/login");
   }
 
   return (
@@ -249,20 +293,17 @@ export default function AdminPage() {
         <header className="admin-heading">
           <div>
             <p className="eyebrow">Shop Now / Admin</p>
-            <h1>Catalog management</h1>
+            <h1 className="poetsen-one-regular">Catalog management</h1>
           </div>
           <div className="admin-heading__actions">
-            <Link className="admin-store-link" href="/">View storefront <span aria-hidden="true">↗</span></Link>
-            <button className="admin-button admin-button--quiet" type="button" onClick={() => void handleSignOut()} disabled={isSigningOut}>
-              {isSigningOut ? "Signing out..." : "Sign out"}
-            </button>
+            <Link className="admin-store-link" href="/customer">View storefront <span aria-hidden="true">↗</span></Link>
           </div>
         </header>
 
         <section className="admin-summary" aria-label="Catalog overview">
-          <div><span>PRODUCTS</span><strong>{products.length}</strong></div>
-          <div><span>CATEGORIES</span><strong>{categories.length}</strong></div>
-          <div><span>OUT OF STOCK</span><strong>{products.filter((product) => product.stock === 0).length}</strong></div>
+          <div><span>PRODUCTS</span><strong ><FontAwesomeIcon className="px-2" icon={faBoxesStacked}/>{products.length}</strong></div>
+          <div><span>CATEGORIES</span><strong ><FontAwesomeIcon className="px-2" icon={faTags} />{categories.length}</strong></div>
+          <div><span>OUT OF STOCK</span><strong ><FontAwesomeIcon className="px-2" icon={faExclamationTriangle} />{products.filter((product) => product.stock === 0).length}</strong></div>
         </section>
 
         <div className="admin-toolbar">
@@ -310,21 +351,38 @@ export default function AdminPage() {
               </form>
             )}
 
+            {imageEditor && (
+              <form className="admin-editor" onSubmit={saveProductImage}>
+                <div className="admin-editor__heading">
+                  <div><p className="eyebrow">Product image</p><h2>Add an image to {imageEditor.name}</h2></div>
+                  <button className="admin-icon-button" type="button" aria-label="Close image form" onClick={() => setImageEditor(null)}>×</button>
+                </div>
+                <div className="admin-form-grid">
+                  <label className="admin-form-grid__wide"><span>Choose image</span><input name="image" type="file" accept="image/*" required /></label>
+                </div>
+                <div className="admin-editor__actions">
+                  <button className="admin-button admin-button--quiet" type="button" onClick={() => setImageEditor(null)}>Cancel</button>
+                  <button className="admin-button admin-button--primary" type="submit" disabled={isSavingImage}>{isSavingImage ? "Adding..." : "Add image"}</button>
+                </div>
+              </form>
+            )}
+
             <div className="admin-table-wrap">
               <table className="admin-table">
-                <thead><tr><th scope="col">Product</th><th scope="col">Category</th><th scope="col">Price</th><th scope="col">Stock</th><th scope="col">Status</th><th scope="col"><span className="admin-visually-hidden">Actions</span></th></tr></thead>
+                <thead><tr><th scope="col">No.</th><th scope="col">Product</th><th scope="col">Category</th><th scope="col">Price</th><th scope="col">Stock</th><th scope="col">Status</th><th scope="col"><span className="admin-visually-hidden">Actions</span></th></tr></thead>
                 <tbody>
-                  {products.map((product) => (
+                  {products.map((product, index) => (
                     <tr key={product.id}>
+                      <td className="admin-table__index">{String(index + 1).padStart(2, "0")}</td>
                       <td><strong>{product.name}</strong><small>/{product.slug}</small></td>
                       <td>{getCategoryName(product) ?? "Uncategorized"}</td>
                       <td>{new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" }).format(product.price)}</td>
                       <td>{product.stock}</td>
                       <td><span className={`admin-status ${product.status === "active" ? "admin-status--active" : ""}`}>{product.status}</span></td>
-                      <td><div className="admin-row-actions"><button type="button" onClick={() => { setNotice(""); setErrorMessage(""); setProductEditor(product); }}>Edit</button><button type="button" className="admin-delete" onClick={() => void deleteProduct(product)}>Delete</button></div></td>
+                      <td><div className="admin-row-actions"><button type="button" onClick={() => { setNotice(""); setErrorMessage(""); setImageEditor(null); setProductEditor(product); }}>Edit</button><button type="button" onClick={() => { setNotice(""); setErrorMessage(""); setProductEditor(null); setImageEditor(product); }}>Add Image</button><button type="button" className="admin-delete" onClick={() => void deleteProduct(product)}>Delete</button></div></td>
                     </tr>
                   ))}
-                  {products.length === 0 && <tr><td className="admin-empty" colSpan={6}>No products yet. Add a product to start your catalog.</td></tr>}
+                  {products.length === 0 && <tr><td className="admin-empty" colSpan={7}>No products yet. Add a product to start your catalog.</td></tr>}
                 </tbody>
               </table>
             </div>
@@ -346,9 +404,9 @@ export default function AdminPage() {
             )}
 
             <div className="admin-category-list">
-              {categories.map((category) => (
+              {categories.map((category, index) => (
                 <article className="admin-category-row" key={category.id}>
-                  <div className="admin-category-row__index">{String(category.id).padStart(2, "0")}</div>
+                  <div className="admin-category-row__index">{String(index + 1).padStart(2, "0")}</div>
                   <div className="admin-category-row__details"><h2>{category.name}</h2><p>/{category.slug}</p>{category.description && <small>{category.description}</small>}</div>
                   <div className="admin-category-row__count">{products.filter((product) => product.category_id === category.id).length} products</div>
                   <div className="admin-row-actions"><button type="button" onClick={() => { setNotice(""); setErrorMessage(""); setCategoryEditor(category); }}>Edit</button><button type="button" className="admin-delete" onClick={() => void deleteCategory(category)}>Delete</button></div>
