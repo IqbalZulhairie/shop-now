@@ -26,19 +26,31 @@ export default function LoginPage() {
       return;
     }
 
-    const metadataRole = data.user.app_metadata?.role || data.user.user_metadata?.role;
+    const metadataRole = data.user.app_metadata?.role;
     let role = metadataRole;
 
     if (!role) {
-      const { data: profile } = await supabase
+      const { data: profile, error: profileError } = await supabase
         .from("profiles")
         .select("role")
         .eq("id", data.user.id)
         .maybeSingle();
+      if (profileError) {
+        setErrorMessage(`Could not determine your account role. ${profileError.message}`);
+        setIsSubmitting(false);
+        return;
+      }
       role = profile?.role;
     }
 
-    router.replace(role === "customer" ? "/customer" : "/admin");
+    if (role === "customer") {
+      router.replace("/customer");
+    } else if (role === "admin") {
+      router.replace("/admin");
+    } else {
+      setErrorMessage("This account has no recognized shop role. Please contact support.");
+      setIsSubmitting(false);
+    }
   }
 
   return (
@@ -86,7 +98,7 @@ export default function LoginPage() {
                 <input id="remember" name="remember" type="checkbox" />
                 <span>Keep me signed in</span>
               </label>
-              <Link href="/login">Forgot password?</Link>
+              <Link href="/forgot-password">Forgot password?</Link>
             </div>
 
             {errorMessage && <p className="login-error" role="alert">{errorMessage}</p>}

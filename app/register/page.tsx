@@ -92,7 +92,7 @@ export default function RegisterPage() {
             <span>I agree to the terms and privacy policy.</span>
           </label>
           {errorMessage && <p className="login-error" role="alert">{errorMessage}</p>}
-          <button className="login-submit" type="submit">
+          <button className="login-submit" type="submit" disabled={isSubmitting}>
             <span>{isSubmitting ? "Creating account..." : "Create account"}</span>
             <span aria-hidden="true">→</span>
           </button>

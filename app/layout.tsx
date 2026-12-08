@@ -1,7 +1,8 @@
 import type { Metadata } from "next";
-import { Geist, Geist_Mono, Poetsen_One } from "next/font/google";
+import { Geist, Geist_Mono } from "next/font/google";
 import "./globals.css";
 import SiteHeader from "@/app/components/site-header";
+import CustomerCartProvider from "@/app/components/customer-cart-provider";
 
 const geistSans = Geist({
   variable: "--font-geist-sans",
@@ -31,8 +32,10 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
         />
       </head>
       <body className="min-h-full flex flex-col">
-        <SiteHeader />
-        {children}
+        <CustomerCartProvider>
+          <SiteHeader />
+          {children}
+        </CustomerCartProvider>
       </body>
     </html>
   );

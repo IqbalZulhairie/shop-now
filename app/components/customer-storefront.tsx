@@ -1,22 +1,21 @@
 "use client";
 
 import Image from "next/image";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import supabase from "@/lib/supabase";
+import { useCustomerCart } from "@/app/components/customer-cart-provider";
 
 type Product = {
   id: number;
   name: string;
+  slug: string;
   description: string | null;
   image_url: string | null;
   price: number;
+  stock: number;
   categories: { name: string } | null;
-};
-
-type CartLine = {
-  product: Product;
-  quantity: number;
 };
 
 const formatPrice = (price: number) =>
@@ -33,14 +32,9 @@ export default function CustomerStorefront({
   catalogError: boolean;
 }) {
   const router = useRouter();
-  const [isCustomerSessionVerified, setIsCustomerSessionVerified] = useState(false);
-  const [cart, setCart] = useState<CartLine[]>([]);
-  const [cartOpen, setCartOpen] = useState(false);
-  const itemCount = cart.reduce((total, line) => total + line.quantity, 0);
-  const subtotal = cart.reduce(
-    (total, line) => total + line.product.price * line.quantity,
-    0
-  );
+  const { addToCart, cart } = useCustomerCart();
+  const [isStorefrontSessionVerified, setIsStorefrontSessionVerified] = useState(false);
+  const [sessionError, setSessionError] = useState("");
 
   useEffect(() => {
     let isActive = true;
@@ -52,22 +46,26 @@ export default function CustomerStorefront({
         return;
       }
 
-      let role = data.user.app_metadata?.role || data.user.user_metadata?.role;
+      let role = data.user.app_metadata?.role;
       if (!role) {
-        const { data: profile } = await supabase
+        const { data: profile, error: profileError } = await supabase
           .from("profiles")
           .select("role")
           .eq("id", data.user.id)
           .maybeSingle();
+        if (profileError) {
+          if (isActive) setSessionError(`Could not verify your account. ${profileError.message}`);
+          return;
+        }
         role = profile?.role;
       }
 
-      if (role !== "customer") {
+      if (role !== "customer" && role !== "admin") {
         router.replace("/login");
         return;
       }
 
-      if (isActive) setIsCustomerSessionVerified(true);
+      if (isActive) setIsStorefrontSessionVerified(true);
     }
 
     void verifyCustomerSession();
@@ -76,47 +74,12 @@ export default function CustomerStorefront({
     };
   }, [router]);
 
-  useEffect(() => {
-    window.dispatchEvent(
-      new CustomEvent("customer-cart-update", {
-        detail: { count: itemCount, total: subtotal },
-      })
+  if (!isStorefrontSessionVerified) {
+    return (
+      <p className="customer-catalog-message" role={sessionError ? "alert" : "status"}>
+        {sessionError || "Checking customer session..."}
+      </p>
     );
-
-    const handleCartToggle = () => setCartOpen(true);
-    window.addEventListener("customer-cart-toggle", handleCartToggle);
-
-    return () => {
-      window.removeEventListener("customer-cart-toggle", handleCartToggle);
-    };
-  }, [itemCount, subtotal]);
-
-  function addToCart(product: Product) {
-    setCart((current) => {
-      const existingLine = current.find((line) => line.product.id === product.id);
-
-      if (!existingLine) return [...current, { product, quantity: 1 }];
-
-      return current.map((line) =>
-        line.product.id === product.id
-          ? { ...line, quantity: line.quantity + 1 }
-          : line
-      );
-    });
-  }
-
-  function updateQuantity(productId: number, quantity: number) {
-    setCart((current) =>
-      quantity < 1
-        ? current.filter((line) => line.product.id !== productId)
-        : current.map((line) =>
-            line.product.id === productId ? { ...line, quantity } : line
-          )
-    );
-  }
-
-  if (!isCustomerSessionVerified) {
-    return <p className="customer-catalog-message" role="status">Checking customer session...</p>;
   }
 
   return (
@@ -140,24 +103,26 @@ export default function CustomerStorefront({
           <div className="product-grid">
             {products.map((product) => (
               <article className="product-card" key={product.id}>
-                <div className="product-card__image">
-                  {product.image_url && (
-                    <Image
-                      className="product-card__photo"
-                      src={product.image_url}
-                      alt={product.name}
-                      fill
-                      unoptimized
-                      sizes="(max-width: 760px) 100vw, (max-width: 1100px) 40vw, 25vw"
-                    />
-                  )}
-                  <span className="product-card__category">
-                    {product.categories?.name ?? "Uncategorized"}
-                  </span>
-                </div>
+                <Link className="product-card__detail-link" href={`/product/${encodeURIComponent(product.slug)}`} aria-label={`View ${product.name} details`}>
+                  <div className="product-card__image">
+                    {product.image_url && (
+                      <Image
+                        className="product-card__photo"
+                        src={product.image_url}
+                        alt={product.name}
+                        fill
+                        unoptimized
+                        sizes="(max-width: 760px) 100vw, (max-width: 1100px) 40vw, 25vw"
+                      />
+                    )}
+                    <span className="product-card__category">
+                      {product.categories?.name ?? "Uncategorized"}
+                    </span>
+                  </div>
+                </Link>
                 <div className="product-card__body">
                   <div className="product-card__copy">
-                    <h3>{product.name}</h3>
+                    <h3><Link className="product-card__title-link" href={`/product/${encodeURIComponent(product.slug)}`}>{product.name}</Link></h3>
                     {product.description && (
                       <p className="product-card__description">{product.description}</p>
                     )}
@@ -168,8 +133,16 @@ export default function CustomerStorefront({
                       className="product-card__add"
                       type="button"
                       onClick={() => addToCart(product)}
+                      disabled={
+                        product.stock <= 0 ||
+                        (cart.find((line) => line.product.id === product.id)?.quantity ?? 0) >= product.stock
+                      }
                     >
-                      Add to bag
+                      {product.stock <= 0
+                        ? "Out of stock"
+                        : (cart.find((line) => line.product.id === product.id)?.quantity ?? 0) >= product.stock
+                          ? "Max in bag"
+                          : "Add to bag"}
                     </button>
                   </div>
                 </div>
@@ -179,98 +152,6 @@ export default function CustomerStorefront({
         )}
       </section>
 
-      {cartOpen && (
-        <div className="customer-cart-overlay" onClick={() => setCartOpen(false)}>
-          <aside
-            className="customer-cart"
-            id="customer-cart"
-            role="dialog"
-            aria-modal="true"
-            aria-labelledby="customer-cart-title"
-            onClick={(event) => event.stopPropagation()}
-            onKeyDown={(event) => {
-              if (event.key === "Escape") setCartOpen(false);
-            }}
-            tabIndex={-1}
-          >
-            <div className="customer-cart__header">
-              <div>
-                <p className="eyebrow">Your selection</p>
-                <h2 id="customer-cart-title">Shopping bag</h2>
-              </div>
-              <button
-                className="customer-cart__close"
-                type="button"
-                aria-label="Close shopping bag"
-                onClick={() => setCartOpen(false)}
-                autoFocus
-              >
-                ×
-              </button>
-            </div>
-
-            {cart.length === 0 ? (
-              <div className="customer-cart__empty">
-                <p>Your bag is taking a breather.</p>
-                <button type="button" onClick={() => setCartOpen(false)}>
-                  Continue browsing <span aria-hidden="true">→</span>
-                </button>
-              </div>
-            ) : (
-              <>
-                <ul className="customer-cart__items">
-                  {cart.map(({ product, quantity }) => (
-                    <li className="customer-cart__item" key={product.id}>
-                      <div>
-                        <p className="customer-cart__category">
-                          {product.categories?.name ?? "Uncategorized"}
-                        </p>
-                        <h3>{product.name}</h3>
-                        <p className="customer-cart__price">
-                          {formatPrice(product.price * quantity)}
-                        </p>
-                      </div>
-                      <div className="customer-cart__controls">
-                        <div className="customer-cart__stepper" aria-label={`Quantity: ${quantity}`}>
-                          <button
-                            type="button"
-                            aria-label={`Decrease ${product.name} quantity`}
-                            onClick={() => updateQuantity(product.id, quantity - 1)}
-                          >
-                            −
-                          </button>
-                          <span>{quantity}</span>
-                          <button
-                            type="button"
-                            aria-label={`Increase ${product.name} quantity`}
-                            onClick={() => updateQuantity(product.id, quantity + 1)}
-                          >
-                            +
-                          </button>
-                        </div>
-                        <button
-                          className="customer-cart__remove"
-                          type="button"
-                          onClick={() => updateQuantity(product.id, 0)}
-                        >
-                          Remove
-                        </button>
-                      </div>
-                    </li>
-                  ))}
-                </ul>
-                <div className="customer-cart__summary">
-                  <div><span>Subtotal</span><strong>{formatPrice(subtotal)}</strong></div>
-                  <p>Shipping and taxes are calculated at checkout.</p>
-                  <button className="customer-cart__checkout" type="button" disabled>
-                    Checkout <span aria-hidden="true">→</span>
-                  </button>
-                </div>
-              </>
-            )}
-          </aside>
-        </div>
-      )}
     </>
   );
 }

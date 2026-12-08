@@ -1,9 +1,9 @@
 "use client";
 
-import Link from "next/link";
 import { useEffect, useState, type FormEvent } from "react";
+import Link from "next/link";
 import supabase from "@/lib/supabase";
-import Redirect, { redirect } from "next/navigation";
+import { redirect } from "next/navigation";
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
 import { faBoxesStacked, faTags, faExclamationTriangle } from "@fortawesome/free-solid-svg-icons";
 
@@ -28,7 +28,7 @@ type Category = {
 
 type ProductEditor = Product | "new" | null;
 type CategoryEditor = Category | "new" | null;
-type AdminState = "loading" | "ready" | "signed-out" | "forbidden" | "error";
+type AdminState = "loading" | "ready" | "signed-out" | "forbidden" | "access-error" | "error";
 
 function slugify(value: string) {
   return value
@@ -88,11 +88,16 @@ export default function AdminPage() {
 
       let role = data.user.app_metadata?.role;
       if (role !== "admin") {
-        const { data: profile } = await supabase
+        const { data: profile, error: profileError } = await supabase
           .from("profiles")
           .select("role")
           .eq("id", data.user.id)
           .maybeSingle();
+        if (profileError) {
+          setErrorMessage(`Could not verify admin access. ${profileError.message}`);
+          setAdminState("access-error");
+          return;
+        }
         role = profile?.role;
       }
 
@@ -283,8 +288,34 @@ export default function AdminPage() {
     return <main className="admin-page"><p className="admin-loading">Checking admin access...</p></main>;
   }
 
-  if (adminState === "signed-out" || adminState === "forbidden") {
+  if (adminState === "signed-out") {
     redirect("/login");
+  }
+
+  if (adminState === "forbidden") {
+    return (
+      <main className="admin-page">
+        <section className="admin-access">
+          <p className="eyebrow">Seller workspace</p>
+          <h1>Admin access required.</h1>
+          <p>Your account doesn’t have permission to manage this catalog.</p>
+          <Link className="admin-store-link" href="/">Return to storefront <span aria-hidden="true">↗</span></Link>
+        </section>
+      </main>
+    );
+  }
+
+  if (adminState === "access-error") {
+    return (
+      <main className="admin-page">
+        <section className="admin-access">
+          <p className="eyebrow">Seller workspace</p>
+          <h1>Could not verify access.</h1>
+          <p role="alert">{errorMessage}</p>
+          <Link className="admin-store-link" href="/login">Return to login <span aria-hidden="true">↗</span></Link>
+        </section>
+      </main>
+    );
   }
 
   return (
@@ -292,18 +323,25 @@ export default function AdminPage() {
       <div className="admin-workspace">
         <header className="admin-heading">
           <div>
-            <p className="eyebrow">Shop Now / Admin</p>
+            <p className="eyebrow">Seller workspace</p>
             <h1 className="poetsen-one-regular">Catalog management</h1>
+            <p className="admin-heading__copy">Keep your products and categories organized in one place.</p>
           </div>
-          <div className="admin-heading__actions">
-            <Link className="admin-store-link" href="/customer">View storefront <span aria-hidden="true">↗</span></Link>
-          </div>
+          <span className="admin-heading__mark" aria-hidden="true">SN</span>
         </header>
-
         <section className="admin-summary" aria-label="Catalog overview">
-          <div><span>PRODUCTS</span><strong ><FontAwesomeIcon className="px-2" icon={faBoxesStacked}/>{products.length}</strong></div>
-          <div><span>CATEGORIES</span><strong ><FontAwesomeIcon className="px-2" icon={faTags} />{categories.length}</strong></div>
-          <div><span>OUT OF STOCK</span><strong ><FontAwesomeIcon className="px-2" icon={faExclamationTriangle} />{products.filter((product) => product.stock === 0).length}</strong></div>
+          <article className="admin-summary__card">
+            <span className="admin-summary__icon" aria-hidden="true"><FontAwesomeIcon icon={faBoxesStacked} /></span>
+            <div><span>Products</span><strong>{products.length}</strong></div>
+          </article>
+          <article className="admin-summary__card">
+            <span className="admin-summary__icon" aria-hidden="true"><FontAwesomeIcon icon={faTags} /></span>
+            <div><span>Categories</span><strong>{categories.length}</strong></div>
+          </article>
+          <article className="admin-summary__card">
+            <span className="admin-summary__icon" aria-hidden="true"><FontAwesomeIcon icon={faExclamationTriangle} /></span>
+            <div><span>Out of stock</span><strong>{products.filter((product) => product.stock === 0).length}</strong></div>
+          </article>
         </section>
 
         <div className="admin-toolbar">
@@ -379,7 +417,7 @@ export default function AdminPage() {
                       <td>{new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" }).format(product.price)}</td>
                       <td>{product.stock}</td>
                       <td><span className={`admin-status ${product.status === "active" ? "admin-status--active" : ""}`}>{product.status}</span></td>
-                      <td><div className="admin-row-actions"><button type="button" onClick={() => { setNotice(""); setErrorMessage(""); setImageEditor(null); setProductEditor(product); }}>Edit</button><button type="button" onClick={() => { setNotice(""); setErrorMessage(""); setProductEditor(null); setImageEditor(product); }}>Add Image</button><button type="button" className="admin-delete" onClick={() => void deleteProduct(product)}>Delete</button></div></td>
+                      <td><div className="admin-row-actions"><button className="admin-action-button admin-action-button--edit" type="button" onClick={() => { setNotice(""); setErrorMessage(""); setImageEditor(null); setProductEditor(product); }}>Edit</button><button className="admin-action-button admin-action-button--image" type="button" onClick={() => { setNotice(""); setErrorMessage(""); setProductEditor(null); setImageEditor(product); }}>Add image</button><button type="button" className="admin-action-button admin-action-button--delete" onClick={() => void deleteProduct(product)}>Delete</button></div></td>
                     </tr>
                   ))}
                   {products.length === 0 && <tr><td className="admin-empty" colSpan={7}>No products yet. Add a product to start your catalog.</td></tr>}
@@ -409,7 +447,7 @@ export default function AdminPage() {
                   <div className="admin-category-row__index">{String(index + 1).padStart(2, "0")}</div>
                   <div className="admin-category-row__details"><h2>{category.name}</h2><p>/{category.slug}</p>{category.description && <small>{category.description}</small>}</div>
                   <div className="admin-category-row__count">{products.filter((product) => product.category_id === category.id).length} products</div>
-                  <div className="admin-row-actions"><button type="button" onClick={() => { setNotice(""); setErrorMessage(""); setCategoryEditor(category); }}>Edit</button><button type="button" className="admin-delete" onClick={() => void deleteCategory(category)}>Delete</button></div>
+                  <div className="admin-row-actions"><button className="admin-action-button admin-action-button--edit" type="button" onClick={() => { setNotice(""); setErrorMessage(""); setCategoryEditor(category); }}>Edit</button><button type="button" className="admin-action-button admin-action-button--delete" onClick={() => void deleteCategory(category)}>Delete</button></div>
                 </article>
               ))}
               {categories.length === 0 && <p className="admin-empty">No categories yet. Add a category to organize products.</p>}
